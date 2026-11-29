@@ -16,10 +16,18 @@
       <form><input placeholder="add a task" aria-label="Add a task" maxlength="120" autocomplete="off" /></form>
     </section>
 
-    <section id="cal" class="w w-cal" aria-label="Date and week">
-      <div class="clock"><strong class="time"></strong><span class="ampm"></span></div>
-      <div class="date"></div>
+    <section id="cal" class="w w-cal" aria-label="Calendar">
+      <button class="cal-head" type="button" aria-expanded="false" aria-label="Open the calendar">
+        <span class="clock"><strong class="time"></strong><span class="ampm"></span></span>
+        <span class="date"></span>
+      </button>
       <div class="cal-strip"></div>
+      <div class="cal-next" hidden></div>
+      <div class="cal-more">
+        <ul class="cal-agenda"></ul>
+        <form><input placeholder="add an event" aria-label="Add an event, like fri 3pm coffee" maxlength="120" autocomplete="off" /></form>
+        <p class="cal-hint">try “fri 3pm coffee”, “tomorrow 10am standup” or “12/4 dentist”</p>
+      </div>
     </section>
 
     <nav id="switcher" aria-label="Scene">

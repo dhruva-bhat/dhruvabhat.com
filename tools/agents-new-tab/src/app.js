@@ -61,7 +61,7 @@ canvas.addEventListener('click', (e) => {
   if (b) poke(S, b) // poking a robot gets a reaction instead of the scene's click
   else if (S.click) S.click(p)
 })
-// ← and → step through the scenes, unless you're typing a task
+// ← and → step through the scenes, unless you're typing a task or an event
 addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return
   if (e.key === 'ArrowLeft') step(-1)
@@ -154,21 +154,125 @@ todoEl.querySelector('form').addEventListener('submit', (e) => {
 // another open tab changed the list
 addEventListener('storage', (e) => { if (e.key === 'agents-todos') { todos = store.get('agents-todos', []); renderTodo() } })
 
-/* ---------- calendar card: the time, the date and the week ahead ---------- */
+/* ---------- calendar card: the time, the week ahead, and your events ---------- */
+// Events are typed in plain words ("fri 3pm coffee", "tomorrow standup 10am", "12/4 dentist") and kept in
+// this browser. Tap the time to open the card and see the week's agenda.
 const calEl = document.getElementById('cal')
+let events = store.get('agents-events', [])
+if (!Array.isArray(events)) events = []
+const saveEvents = () => store.set('agents-events', events)
+const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
+const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime()
+const fmtTime = (d) => { const h = d.getHours(), m = d.getMinutes(); return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}` }
+function dayWord(d, now) {
+  const k = Math.round((startOfDay(d) - startOfDay(now)) / 864e5)
+  return k === 0 ? 'today' : k === 1 ? 'tomorrow' : k < 7 ? DAY_NAMES[d.getDay()] : `${d.getMonth() + 1}/${d.getDate()}`
+}
+/** Reads a day and a time out of a short phrase; whatever is left is the title. */
+function parseEvent(text, now = new Date()) {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  const take = (re) => { const i = words.findIndex((w) => re.test(w.toLowerCase())); return i < 0 ? null : words.splice(i, 1)[0].toLowerCase() }
+  let day = startOfDay(now), dayGiven = true, w
+  if ((w = take(/^(today|tonight)$/))) { /* today */ }
+  else if ((w = take(/^(tomorrow|tmrw|tmr)$/))) day.setDate(day.getDate() + 1)
+  else if ((w = take(/^(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(day|nesday|sday|rsday|urday)?$/))) day.setDate(day.getDate() + ((DAY_NAMES.indexOf(w.slice(0, 3)) - day.getDay() + 7) % 7))
+  else if ((w = take(/^\d{1,2}\/\d{1,2}$/))) {
+    const [mo, d] = w.split('/').map(Number)
+    day = new Date(now.getFullYear(), mo - 1, d)
+    if (day < startOfDay(now)) day.setFullYear(day.getFullYear() + 1)
+  } else dayGiven = false
+  let allDay = true
+  const tw = take(/^(\d{1,2})(:\d{2})?(am|pm|a|p)$|^\d{1,2}:\d{2}$|^(noon|midnight)$/)
+  if (tw) {
+    allDay = false
+    let h = 0, m = 0
+    if (tw === 'noon') h = 12
+    else if (tw !== 'midnight') {
+      const [, hh, mm, ap] = tw.match(/^(\d{1,2})(?::(\d{2}))?(am|pm|a|p)?$/)
+      h = Number(hh) % 12; m = Number(mm || 0)
+      if (ap ? ap[0] === 'p' : Number(hh) >= 12 || (Number(hh) < 8 && Number(hh) > 0)) h += 12
+      if (!ap && Number(hh) === 12) h = 12
+    }
+    day.setHours(h, m, 0, 0)
+    if (!dayGiven && day < now) day.setDate(day.getDate() + 1) // a time that's passed means tomorrow
+  }
+  if (tw) { const i = words.findIndex((x) => x.toLowerCase() === 'at'); if (i >= 0) words.splice(i, 1) } // "coffee at 3pm"
+  return { at: day, allDay, title: words.join(' ') || 'event' }
+}
+function upcoming(now = new Date()) {
+  const from = startOfDay(now)
+  return events.map((e) => ({ ...e, at: new Date(e.at) })).filter((e) => e.at >= from).sort((a, b) => a.at - b.at)
+}
 function renderCal() {
   const now = new Date(), L = 'SMTWTFS'
   const h = now.getHours(), m = now.getMinutes()
   calEl.querySelector('.time').textContent = `${h % 12 || 12}:${String(m).padStart(2, '0')}`
   calEl.querySelector('.ampm').textContent = h < 12 ? 'am' : 'pm'
   calEl.querySelector('.date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).toLowerCase()
+  // forget events from before today
+  const kept = events.filter((e) => new Date(e.at) >= startOfDay(now))
+  if (kept.length !== events.length) { events = kept; saveEvents() }
+  const list = upcoming(now)
   const strip = calEl.querySelector('.cal-strip'); strip.replaceChildren()
   for (let i = 0; i < 7; i++) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
     const cell = el('span', i ? 'd' : 'd today'); cell.append(el('i', '', L[d.getDay()]), String(d.getDate()))
+    if (list.some((e) => sameDay(e.at, d))) cell.append(el('b'))
     strip.append(cell)
   }
+  // the next thing coming up, shown even when the card is closed
+  const next = list.find((e) => e.allDay ? sameDay(e.at, now) || e.at > now : e.at > now)
+  const nextEl = calEl.querySelector('.cal-next'); nextEl.replaceChildren()
+  if (next) nextEl.append(el('span', '', `next · ${dayWord(next.at, now)}${next.allDay ? '' : ' ' + fmtTime(next.at)}`), next.title)
+  nextEl.hidden = !next
+  // the week's agenda, grouped by day
+  const agenda = calEl.querySelector('.cal-agenda'); agenda.replaceChildren()
+  const week = list.filter((e) => e.at < new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14))
+  let lastDay = null
+  for (const e of week) {
+    if (!lastDay || !sameDay(lastDay, e.at)) { agenda.append(el('li', 'day', dayWord(e.at, now))); lastDay = e.at }
+    const li = el('li', e.at < now && !e.allDay ? 'ev past' : 'ev')
+    li.append(el('span', 'when', e.allDay ? 'all day' : fmtTime(e.at)), el('span', 'what', e.title))
+    const rm = el('button', 'rm', '×'); rm.dataset.ev = e.id; rm.setAttribute('aria-label', `Remove ${e.title}`); li.append(rm)
+    agenda.append(li)
+  }
+  if (!week.length) agenda.append(el('li', 'empty', 'nothing in the next two weeks'))
 }
+calEl.querySelector('.cal-head').addEventListener('click', () => {
+  const open = calEl.classList.toggle('open')
+  calEl.querySelector('.cal-head').setAttribute('aria-expanded', String(open))
+  if (open) calEl.querySelector('input').focus()
+})
+calEl.addEventListener('click', (e) => {
+  const rm = e.target.closest('[data-ev]')
+  if (rm) { events = events.filter((x) => x.id !== rm.dataset.ev); saveEvents(); renderCal() }
+})
+calEl.querySelector('form').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const input = calEl.querySelector('input'), v = input.value.trim(); if (!v) return
+  const ev = parseEvent(v)
+  events.push({ id: String(Date.now()), at: ev.at.toISOString(), allDay: ev.allDay, title: ev.title }); saveEvents(); renderCal(); input.value = ''
+})
+addEventListener('storage', (e) => { if (e.key === 'agents-events') { events = store.get('agents-events', []); renderCal() } })
+
+/* ---------- Dia: tell the host which parts of the page take clicks ---------- */
+// In Dia the page sits underneath Dia's own new tab screen. The DiaTweaks host asks for the rectangles that
+// should receive clicks and typing (the cards, the switcher and the robots) and sends those to the page.
+let lastHits = ''
+function reportHits() {
+  const host = window.webkit?.messageHandlers?.agentsHits
+  if (!host) return
+  const rects = []
+  for (const n of [todoEl, calEl, switcher]) { const r = n.getBoundingClientRect(); if (r.width && r.height) rects.push([r.x, r.y, r.width, r.height]) }
+  if (S && S.bots && S.v) {
+    const v = S.v
+    for (const b of S.bots) rects.push([v.cx + (b.x - (S.cam || 0) - 30) * v.s, v.gy + (b.y + b.dy - 72) * v.s, 60 * v.s, 72 * v.s])
+  }
+  const key = rects.map((r) => r.map(Math.round).join(',')).join(';')
+  if (key !== lastHits) { lastHits = key; host.postMessage(rects.map((r) => r.map(Math.round))) }
+}
+setInterval(reportHits, 250)
 
 /* ---------- start ---------- */
 resize()

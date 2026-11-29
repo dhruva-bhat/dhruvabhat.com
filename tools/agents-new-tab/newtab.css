@@ -123,12 +123,13 @@ body[data-skin='neon'] .cal-strip .today { box-shadow: 0 0 14px rgba(255, 156, 1
 }
 .w-todo input::placeholder { color: var(--wdim) }
 
-/* calendar card */
-.w-cal { right: 24px; width: 230px }
+/* calendar card: closed shows the time, the week and what's next; open adds the agenda and an input */
+.w-cal { right: 24px; width: 240px; max-height: calc(100vh - 110px); overflow: auto }
+.cal-head { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; outline-offset: 3px }
 .clock { display: flex; align-items: baseline; gap: 5px }
 .clock .time { font-family: var(--display); font-weight: 500; font-size: 38px; line-height: 1; font-variant-numeric: tabular-nums }
 .clock .ampm { font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; color: var(--wdim) }
-.date { margin-top: 3px; color: var(--wdim); font-size: 12.5px }
+.date { display: block; margin-top: 3px; color: var(--wdim); font-size: 12.5px }
 .cal-strip {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -137,10 +138,29 @@ body[data-skin='neon'] .cal-strip .today { box-shadow: 0 0 14px rgba(255, 156, 1
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
-.cal-strip .d { padding: 3px 0 4px; border-radius: 5px }
+.cal-strip .d { position: relative; padding: 3px 0 6px; border-radius: 5px }
 .cal-strip i { display: block; font-style: normal; font-family: var(--mono); font-size: 9px; color: var(--wdim) }
 .cal-strip .today { background: var(--wacc); color: var(--wonacc) }
 .cal-strip .today i { color: inherit; opacity: 0.7 }
+.cal-strip b { position: absolute; left: 50%; bottom: 1.5px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--wacc) }
+.cal-strip .today b { background: var(--wonacc) }
+.cal-next { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--wline); font-size: 13px }
+.cal-next span { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; color: var(--wdim) }
+.cal-more { display: none }
+.w-cal.open .cal-more { display: block }
+.cal-agenda { list-style: none; margin: 10px 0 0; padding: 0 }
+.cal-agenda .day { margin-top: 8px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--wdim) }
+.cal-agenda .day:first-child { margin-top: 0 }
+.cal-agenda .ev { display: flex; align-items: baseline; gap: 8px; min-height: 22px }
+.cal-agenda .ev.past { opacity: 0.5 }
+.cal-agenda .when { flex: none; width: 52px; font-family: var(--mono); font-size: 11px; color: var(--wdim); font-variant-numeric: tabular-nums }
+.cal-agenda .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cal-agenda .rm { opacity: 0; border: 0; background: none; color: var(--wdim); cursor: pointer; padding: 0 2px; font-size: 15px; line-height: 1 }
+.cal-agenda .ev:hover .rm, .cal-agenda .rm:focus-visible { opacity: 1 }
+.cal-agenda .empty { color: var(--wdim); font-size: 12px }
+.w-cal input { width: 100%; box-sizing: border-box; margin-top: 8px; background: transparent; border: 0; border-top: 1px solid var(--wline); padding: 8px 0 0; color: var(--wfg); font: inherit; outline: none }
+.w-cal input::placeholder { color: var(--wdim) }
+.cal-hint { margin: 4px 0 0; font-size: 11px; color: var(--wdim) }
 
 /* scene switcher */
 #switcher {
@@ -192,7 +212,9 @@ body[data-skin='neon'] .cal-strip .today { box-shadow: 0 0 14px rgba(255, 156, 1
   .w-todo:not(.open) header { margin: 0; gap: 12px }
   .w-todo header { cursor: pointer }
   .w-cal { right: 12px; width: auto }
-  .w-cal .date,
-  .w-cal .cal-strip { display: none }
+  .w-cal.open { width: 230px }
+  .w-cal:not(.open) .date,
+  .w-cal:not(.open) .cal-strip,
+  .w-cal:not(.open) .cal-next { display: none }
   .clock .time { font-size: 24px }
 }
