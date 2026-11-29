@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // build output of the new-tab extension
+    "tools/agents-new-tab/dist/**",
   ]),
 ]);
 

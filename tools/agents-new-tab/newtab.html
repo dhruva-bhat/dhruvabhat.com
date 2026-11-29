@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>new tab</title>
+    <link rel="icon" href="icons/icon-32.png" />
+    <link rel="stylesheet" href="newtab.css" />
+  </head>
+  <body data-skin="glass">
+    <canvas id="agents" role="img" aria-label="The three robots"></canvas>
+
+    <section id="todo" class="w w-todo" aria-label="Today list">
+      <header role="button" tabindex="0" aria-label="Toggle today list"><span>today</span><em></em></header>
+      <ul></ul>
+      <form><input placeholder="add a task" aria-label="Add a task" maxlength="120" autocomplete="off" /></form>
+    </section>
+
+    <section id="cal" class="w w-cal" aria-label="Date and week">
+      <div class="clock"><strong class="time"></strong><span class="ampm"></span></div>
+      <div class="date"></div>
+      <div class="cal-strip"></div>
+    </section>
+
+    <nav id="switcher" aria-label="Scene">
+      <button class="prev" aria-label="Previous scene">‹</button>
+      <span class="name"></span>
+      <button class="next" aria-label="Next scene">›</button>
+      <button class="auto" aria-pressed="true">auto</button>
+    </nav>
+
+    <script type="module" src="src/app.js"></script>
+  </body>
+</html>

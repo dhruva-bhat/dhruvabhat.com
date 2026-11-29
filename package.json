@@ -10,7 +10,9 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "build:new-tab": "node tools/agents-new-tab/build.mjs",
+    "build:new-tab:dia": "node tools/agents-new-tab/build.mjs --dia"
   },
   "dependencies": {
     "@fontsource/comic-neue": "^5.2.7",
