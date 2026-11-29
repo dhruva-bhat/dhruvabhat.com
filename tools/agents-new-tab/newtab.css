@@ -162,6 +162,25 @@ body[data-skin='neon'] .cal-strip .today { box-shadow: 0 0 14px rgba(255, 156, 1
 .w-cal input::placeholder { color: var(--wdim) }
 .cal-hint { margin: 4px 0 0; font-size: 11px; color: var(--wdim) }
 
+/* a status line under a card (sync problems) */
+.w-note { margin: 6px 0 0; font-size: 11.5px; color: #e8a07a }
+.w-todo li small { flex: none; font-family: var(--mono); font-size: 9.5px; color: #e8836b }
+.w-todo li.busy { opacity: 0.55 }
+.w-todo li.p4 .ck { border-color: #e8836b } .w-todo li.p3 .ck { border-color: #e8b26b } .w-todo li.p2 .ck { border-color: #8fb3e8 }
+
+/* connect panel */
+.w-connect { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; z-index: 5; padding: 20px 22px }
+.w-connect[hidden] { display: none }
+.w-connect h2 { margin: 0 0 12px; font-family: var(--display); font-weight: 500; font-size: 28px; line-height: 1 }
+.w-connect label { display: block; margin-top: 12px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--wdim) }
+.w-connect input, .w-connect textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--wline); background: rgba(0,0,0,0.25); color: var(--wfg); font: 12.5px/1.4 var(--mono); outline: none; resize: vertical }
+.w-connect input:focus, .w-connect textarea:focus { border-color: var(--wacc) }
+.c-help { margin: 6px 0 0; font-size: 12px; color: var(--wdim) }
+.c-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px }
+.c-actions button { font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 999px; cursor: pointer; border: 1px solid var(--wline); background: none; color: var(--wfg) }
+.c-actions .c-save { background: var(--wacc); color: var(--wonacc); border-color: transparent }
+.c-status { margin: 10px 0 0; min-height: 1em; font-size: 12px; color: var(--wdim) }
+
 /* scene switcher */
 #switcher {
   position: fixed;
@@ -218,3 +237,5 @@ body[data-skin='neon'] .cal-strip .today { box-shadow: 0 0 14px rgba(255, 156, 1
   .w-cal:not(.open) .cal-next { display: none }
   .clock .time { font-size: 24px }
 }
+/* the connect panel stays centred at every size */
+#connect { top: 50%; left: 50%; right: auto }

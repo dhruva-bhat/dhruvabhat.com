@@ -2,6 +2,7 @@
 // today list and a calendar card in the corners. Everything is stored locally in this browser.
 import { FACTORIES, feel, rnd } from './scenes.js'
 import { botAt, drawPersona, persona, poke } from './persona.js'
+import { eventsFromICS } from './ics.js'
 
 const SCENES = [
   { id: 'cv-espresso', name: 'dialing in', skin: 'chalk', from: 6, to: 10 },
@@ -102,6 +103,55 @@ switcher.querySelector('.prev').addEventListener('click', () => step(-1))
 switcher.querySelector('.next').addEventListener('click', () => step(1))
 switcher.querySelector('.auto').addEventListener('click', () => { pinned = null; store.set('agents-scene', null); show(byClock()); renderSwitcher() })
 
+/* ---------- connections: Todoist and calendar links ---------- */
+// Todoist uses your personal API token; calendars use each calendar's private iCal link (Google Calendar's
+// "secret address in iCal format", which also covers what Notion Calendar shows). Both stay in this browser.
+let conn = store.get('agents-connections', { todoist: '', calendars: [] })
+if (!conn || typeof conn !== 'object') conn = { todoist: '', calendars: [] }
+if (!Array.isArray(conn.calendars)) conn.calendars = []
+const saveConn = () => store.set('agents-connections', conn)
+const stripMd = (s) => String(s).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '').trim()
+/** Fetches through Dia's native bridge when present (calendar feeds don't allow browser requests), else fetch(). */
+async function hostFetch(url, { method = 'GET', headers = {}, body = null } = {}) {
+  const bridge = window.webkit?.messageHandlers?.agentsFetch
+  if (bridge) { const r = await bridge.postMessage({ url, method, headers, body }); return { status: r.status, text: r.body || '' } }
+  const r = await fetch(url, { method, headers, body: body ?? undefined, cache: 'no-store' })
+  return { status: r.status, text: await r.text() }
+}
+
+/* ---------- Todoist ---------- */
+const TODOIST = 'https://api.todoist.com/api/v1'
+// tasks: null until loaded; done: ticked off this session, kept on screen struck through
+const TD = { tasks: null, done: new Map(), note: '', loadedAt: 0 }
+async function todoist(path, { method = 'GET', body } = {}) {
+  const headers = { Authorization: `Bearer ${conn.todoist}` }
+  if (body) headers['Content-Type'] = 'application/json'
+  const r = await hostFetch(TODOIST + path, { method, headers, body: body ? JSON.stringify(body) : null })
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error('auth'), { code: 'auth' })
+  if (r.status >= 400) throw Object.assign(new Error('http ' + r.status), { code: 'http' })
+  return r.text ? JSON.parse(r.text) : null
+}
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+async function loadTodoist() {
+  if (!conn.todoist) { TD.tasks = null; TD.note = ''; renderTodo(); return }
+  try {
+    let all = [], cursor = null
+    do {
+      const page = await todoist(`/tasks/filter?query=${encodeURIComponent('today | overdue')}&limit=200${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`)
+      all = all.concat(page.results || []); cursor = page.next_cursor
+    } while (cursor && all.length < 400)
+    TD.tasks = all.filter((t) => !t.checked).map((t) => ({ id: String(t.id), t: stripMd(t.content || ''), due: (t.due && t.due.date || '').slice(0, 10), pri: t.priority || 1 }))
+      .sort((a, b) => { const late = (t) => (t.due && t.due < todayKey() ? 1 : 0); return late(b) - late(a) || b.pri - a.pri }) // overdue first, then by priority
+    TD.note = ''; TD.loadedAt = Date.now()
+  } catch (e) {
+    TD.note = e.code === 'auth' ? "todoist didn't accept the token" : "couldn't reach todoist"
+    if (e.code === 'auth') TD.tasks = []
+  }
+  renderTodo()
+}
+// a task typed without a date still belongs on today's list
+const hasDate = (t) => /\b(today|tonight|tomorrow|tmrw|mon|tue|wed|thu|fri|sat|sun|next|every|in \d+|\d{1,2}\/\d{1,2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\b/i.test(t)
+
 /* ---------- today list ---------- */
 const DEFAULT_TODOS = []
 let todos = store.get('agents-todos', DEFAULT_TODOS)
@@ -110,6 +160,10 @@ const todoEl = document.getElementById('todo')
 const saveTodos = () => store.set('agents-todos', todos)
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n }
 function renderTodo() {
+  if (TD.tasks) return renderTodoist()
+  todoEl.querySelector('header span').textContent = 'today'
+  todoEl.querySelector('.w-note').hidden = true
+  todoEl.querySelector('input').placeholder = 'add a task'
   const done = todos.filter((t) => t.done).length
   todoEl.querySelector('header em').textContent = todos.length ? `${done}/${todos.length}` : ''
   const ul = todoEl.querySelector('ul'); ul.replaceChildren()
@@ -124,6 +178,46 @@ function renderTodo() {
   if (ordered.length > 8) ul.append(el('li', 'more', `+${ordered.length - 8} more`))
   if (!todos.length) ul.append(el('li', 'more', 'nothing yet'))
 }
+function renderTodoist() {
+  const live = TD.tasks.filter((t) => !TD.done.has(t.id))
+  const today = todayKey()
+  todoEl.querySelector('header span').textContent = 'todoist'
+  todoEl.querySelector('header em').textContent = `${live.length} left`
+  todoEl.querySelector('input').placeholder = 'add to todoist, due today'
+  const ul = todoEl.querySelector('ul'); ul.replaceChildren()
+  const ordered = [...live, ...TD.done.values()]
+  for (const t of ordered.slice(0, 8)) {
+    const done = TD.done.has(t.id)
+    const li = el('li', `${done ? 'done' : ''}${t.busy ? ' busy' : ''} p${t.pri}`)
+    const ck = el('button', 'ck'); ck.dataset.id = t.id; ck.setAttribute('aria-label', `${done ? 'Undo' : 'Done'}: ${t.t}`)
+    const span = el('span', '', t.t); span.title = t.t
+    li.append(ck, span)
+    if (t.due && t.due < today && !done) li.append(el('small', 'late', 'late'))
+    ul.append(li)
+  }
+  if (ordered.length > 8) ul.append(el('li', 'more', `+${ordered.length - 8} more`))
+  if (!ordered.length) ul.append(el('li', 'more', 'nothing due today'))
+  const note = todoEl.querySelector('.w-note'); note.textContent = TD.note; note.hidden = !TD.note
+}
+async function toggleTodoist(id) {
+  const done = TD.done.get(id), task = TD.tasks.find((t) => t.id === id)
+  if (!done && task) {
+    TD.done.set(id, { ...task, busy: true }); renderTodo(); celebrate()
+    try { await todoist(`/tasks/${encodeURIComponent(id)}/close`, { method: 'POST' }); TD.done.get(id).busy = false; TD.note = '' }
+    catch (e) { TD.done.delete(id); TD.note = e.code === 'auth' ? "todoist didn't accept the token" : "couldn't complete that in todoist" }
+  } else if (done && !done.busy) {
+    done.busy = true; renderTodo()
+    try { await todoist(`/tasks/${encodeURIComponent(id)}/reopen`, { method: 'POST' }); TD.done.delete(id); TD.note = '' }
+    catch { done.busy = false; TD.note = "couldn't reopen that in todoist" }
+  }
+  renderTodo()
+}
+async function addTodoist(text) {
+  try { await todoist('/tasks/quick', { method: 'POST', body: { text: hasDate(text) ? text : `${text} today` } }); TD.note = '' }
+  catch (e) { TD.note = e.code === 'auth' ? "todoist didn't accept the token" : "couldn't add that to todoist" }
+  await loadTodoist()
+}
+
 // ticking a task off sets off the scene's own small celebration
 function celebrate() {
   if (!S) return
@@ -140,6 +234,7 @@ function celebrate() {
 todoEl.addEventListener('click', (e) => {
   if (e.target.closest('header')) { todoEl.classList.toggle('open'); return }
   const ck = e.target.closest('[data-id]'), rm = e.target.closest('[data-rm]')
+  if (TD.tasks) { if (ck) toggleTodoist(ck.dataset.id); return }
   if (rm) { todos = todos.filter((t) => t.id !== rm.dataset.rm); saveTodos(); renderTodo(); return }
   if (!ck) return
   const t = todos.find((x) => x.id === ck.dataset.id); if (!t) return
@@ -149,6 +244,7 @@ todoEl.addEventListener('click', (e) => {
 todoEl.querySelector('form').addEventListener('submit', (e) => {
   e.preventDefault()
   const input = todoEl.querySelector('input'), v = input.value.trim(); if (!v) return
+  if (TD.tasks) { input.value = ''; addTodoist(v); return }
   todos.push({ id: String(Date.now()), t: v, done: false }); saveTodos(); renderTodo(); input.value = ''
 })
 // another open tab changed the list
@@ -200,9 +296,30 @@ function parseEvent(text, now = new Date()) {
   if (tw) { const i = words.findIndex((x) => x.toLowerCase() === 'at'); if (i >= 0) words.splice(i, 1) } // "coffee at 3pm"
   return { at: day, allDay, title: words.join(' ') || 'event' }
 }
+// events from calendar links, refreshed every few minutes
+const FEEDS = { events: [], note: '', loadedAt: 0 }
+async function loadCalendars() {
+  const urls = conn.calendars.map((u) => u.trim().replace(/^webcal:/i, 'https:')).filter((u) => /^https:\/\//i.test(u))
+  if (!urls.length) { FEEDS.events = []; FEEDS.note = ''; renderCal(); return }
+  const from = startOfDay(new Date()).getTime(), to = from + 15 * 864e5
+  const results = await Promise.allSettled(urls.map(async (u, i) => {
+    const r = await hostFetch(u)
+    if (r.status >= 400 || !/BEGIN:VCALENDAR/.test(r.text)) throw new Error('bad feed')
+    return eventsFromICS(r.text, from, to, String(i))
+  }))
+  const ok = results.filter((x) => x.status === 'fulfilled')
+  // the same event shared into two calendars shows once
+  const seen = new Set()
+  FEEDS.events = ok.flatMap((x) => x.value).filter((e) => { const k = e.title + '|' + e.at.getTime(); if (seen.has(k)) return false; seen.add(k); return true })
+  const failed = results.length - ok.length
+  FEEDS.note = failed ? `${failed === results.length ? "couldn't load your calendars" : `couldn't load ${failed} of ${results.length} calendars`}` : ''
+  FEEDS.loadedAt = Date.now()
+  renderCal()
+}
 function upcoming(now = new Date()) {
   const from = startOfDay(now)
-  return events.map((e) => ({ ...e, at: new Date(e.at) })).filter((e) => e.at >= from).sort((a, b) => a.at - b.at)
+  const mine = events.map((e) => ({ ...e, at: new Date(e.at) }))
+  return [...mine, ...FEEDS.events.map((e) => ({ ...e, feed: true }))].filter((e) => e.at >= from || (e.end && e.end > from)).sort((a, b) => a.at - b.at)
 }
 function renderCal() {
   const now = new Date(), L = 'SMTWTFS'
@@ -231,13 +348,14 @@ function renderCal() {
   const week = list.filter((e) => e.at < new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14))
   let lastDay = null
   for (const e of week) {
-    if (!lastDay || !sameDay(lastDay, e.at)) { agenda.append(el('li', 'day', dayWord(e.at, now))); lastDay = e.at }
+    if (!lastDay || !sameDay(lastDay, e.at)) { agenda.append(el('li', 'day', dayWord(e.at < startOfDay(now) ? now : e.at, now))); lastDay = e.at < startOfDay(now) ? now : e.at }
     const li = el('li', e.at < now && !e.allDay ? 'ev past' : 'ev')
     li.append(el('span', 'when', e.allDay ? 'all day' : fmtTime(e.at)), el('span', 'what', e.title))
-    const rm = el('button', 'rm', '×'); rm.dataset.ev = e.id; rm.setAttribute('aria-label', `Remove ${e.title}`); li.append(rm)
+    if (!e.feed) { const rm = el('button', 'rm', '×'); rm.dataset.ev = e.id; rm.setAttribute('aria-label', `Remove ${e.title}`); li.append(rm) }
     agenda.append(li)
   }
   if (!week.length) agenda.append(el('li', 'empty', 'nothing in the next two weeks'))
+  const note = calEl.querySelector('.w-note'); note.textContent = FEEDS.note; note.hidden = !FEEDS.note
 }
 calEl.querySelector('.cal-head').addEventListener('click', () => {
   const open = calEl.classList.toggle('open')
@@ -256,6 +374,36 @@ calEl.querySelector('form').addEventListener('submit', (e) => {
 })
 addEventListener('storage', (e) => { if (e.key === 'agents-events') { events = store.get('agents-events', []); renderCal() } })
 
+/* ---------- the connect panel ---------- */
+const connectEl = document.getElementById('connect')
+const connectForm = connectEl.querySelector('form')
+function openConnect() {
+  connectForm.elements.todoist.value = conn.todoist || ''
+  connectForm.elements.calendars.value = conn.calendars.join('\n')
+  connectEl.querySelector('.c-status').textContent = ''
+  connectEl.hidden = false
+  connectForm.elements.todoist.focus()
+}
+const closeConnect = () => { connectEl.hidden = true }
+switcher.querySelector('.connect').addEventListener('click', () => (connectEl.hidden ? openConnect() : closeConnect()))
+connectEl.querySelector('.c-cancel').addEventListener('click', closeConnect)
+connectEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeConnect() })
+connectForm.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  conn.todoist = connectForm.elements.todoist.value.trim()
+  conn.calendars = connectForm.elements.calendars.value.split(/\s+/).map((u) => u.trim()).filter(Boolean)
+  saveConn()
+  const status = connectEl.querySelector('.c-status')
+  status.textContent = 'connecting…'
+  TD.done.clear()
+  await Promise.all([loadTodoist(), loadCalendars()])
+  const parts = []
+  if (conn.todoist) parts.push(TD.note || `todoist connected · ${TD.tasks ? TD.tasks.length : 0} for today`)
+  if (conn.calendars.length) parts.push(FEEDS.note || `${conn.calendars.length} calendar${conn.calendars.length > 1 ? 's' : ''} connected · ${FEEDS.events.length} events in the next two weeks`)
+  status.textContent = parts.join(' · ') || 'disconnected'
+  if (!TD.note && !FEEDS.note) setTimeout(closeConnect, 1200)
+})
+
 /* ---------- Dia: tell the host which parts of the page take clicks ---------- */
 // In Dia the page sits underneath Dia's own new tab screen. The DiaTweaks host asks for the rectangles that
 // should receive clicks and typing (the cards, the switcher and the robots) and sends those to the page.
@@ -264,7 +412,7 @@ function reportHits() {
   const host = window.webkit?.messageHandlers?.agentsHits
   if (!host) return
   const rects = []
-  for (const n of [todoEl, calEl, switcher]) { const r = n.getBoundingClientRect(); if (r.width && r.height) rects.push([r.x, r.y, r.width, r.height]) }
+  for (const n of [todoEl, calEl, switcher, connectEl]) { const r = n.getBoundingClientRect(); if (r.width && r.height) rects.push([r.x, r.y, r.width, r.height]) }
   if (S && S.bots && S.v) {
     const v = S.v
     for (const b of S.bots) rects.push([v.cx + (b.x - (S.cam || 0) - 30) * v.s, v.gy + (b.y + b.dy - 72) * v.s, 60 * v.s, 72 * v.s])
@@ -278,5 +426,14 @@ setInterval(reportHits, 250)
 resize()
 show(pinned ? SCENES.find((s) => s.id === pinned) || byClock() : byClock())
 renderTodo(); renderCal()
+loadTodoist(); loadCalendars()
+setInterval(() => { if (!document.hidden) loadTodoist() }, 2 * 60 * 1000)
+setInterval(() => { if (!document.hidden) loadCalendars() }, 10 * 60 * 1000)
+// coming back to the tab refreshes anything older than a minute
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return
+  if (Date.now() - TD.loadedAt > 60000) loadTodoist()
+  if (Date.now() - FEEDS.loadedAt > 60000) loadCalendars()
+})
 requestAnimationFrame(frame)
 setInterval(() => { renderCal(); if (!pinned) show(byClock()) }, 30000)

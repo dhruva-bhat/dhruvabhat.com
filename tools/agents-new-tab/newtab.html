@@ -13,6 +13,7 @@
     <section id="todo" class="w w-todo" aria-label="Today list">
       <header role="button" tabindex="0" aria-label="Toggle today list"><span>today</span><em></em></header>
       <ul></ul>
+      <p class="w-note" hidden></p>
       <form><input placeholder="add a task" aria-label="Add a task" maxlength="120" autocomplete="off" /></form>
     </section>
 
@@ -23,6 +24,7 @@
       </button>
       <div class="cal-strip"></div>
       <div class="cal-next" hidden></div>
+      <p class="w-note" hidden></p>
       <div class="cal-more">
         <ul class="cal-agenda"></ul>
         <form><input placeholder="add an event" aria-label="Add an event, like fri 3pm coffee" maxlength="120" autocomplete="off" /></form>
@@ -35,7 +37,23 @@
       <span class="name"></span>
       <button class="next" aria-label="Next scene">›</button>
       <button class="auto" aria-pressed="true">auto</button>
+      <button class="connect" aria-label="Connect Todoist and calendars">connect</button>
     </nav>
+
+    <section id="connect" class="w w-connect" role="dialog" aria-label="Connect Todoist and calendars" hidden>
+      <form>
+        <h2>connect</h2>
+        <label for="c-todoist">todoist api token</label>
+        <input id="c-todoist" name="todoist" type="password" autocomplete="off" spellcheck="false" placeholder="paste your token" />
+        <p class="c-help">In Todoist, open Settings → Integrations → Developer and copy the API token. The today list then shows what's due today and overdue, and ticking or adding a task updates Todoist.</p>
+        <label for="c-calendars">calendar links, one per line</label>
+        <textarea id="c-calendars" name="calendars" rows="4" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></textarea>
+        <p class="c-help">In Google Calendar on the web, open Settings, pick a calendar under "Settings for my calendars", and copy "Secret address in iCal format". Add one for each calendar, from any of your accounts. These are the same calendars Notion Calendar shows.</p>
+        <p class="c-help">Your token and links stay in this browser and are only sent to Todoist and Google.</p>
+        <div class="c-actions"><button type="button" class="c-cancel">cancel</button><button type="submit" class="c-save">save</button></div>
+        <p class="c-status" aria-live="polite"></p>
+      </form>
+    </section>
 
     <script type="module" src="src/app.js"></script>
   </body>
