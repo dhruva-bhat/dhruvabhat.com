@@ -119,7 +119,7 @@ const EMOTIONS = {
   mischief: { l: { lid: 0.48, tilt: 0.3 }, r: { lid: 0.48, tilt: 0.3 }, mouth: 'grin' },
   sheepish: { l: { rx: 3, ry: 3.8 }, r: { rx: 3, ry: 3.8 }, brows: [-0.4, 7.5], blush: true, mouth: 'wave' },
   bored: { l: { lid: 0.62, tilt: -0.2 }, r: { lid: 0.62, tilt: -0.2 }, mouth: 'yawn' },
-  excited: { l: { rx: 4.4, ry: 5.6, shine: true }, r: { rx: 4.4, ry: 5.6, shine: true }, mouth: 'open-small' },
+  excited: { l: { rx: 4.4, ry: 5.6 }, r: { rx: 4.4, ry: 5.6 }, mouth: 'open-small' },
   // the thinker
   pensive: { l: { lid: 0.3, tilt: -0.22 }, r: { lid: 0.3, tilt: -0.22 }, brows: [-0.25, 7.5], mouth: 'side' },
   puzzled: { l: { lid: 0 }, r: { lid: 0.42 }, browL: [-0.2, 10.5], browR: [0.3, 5.8], mouth: 'squiggle' },
