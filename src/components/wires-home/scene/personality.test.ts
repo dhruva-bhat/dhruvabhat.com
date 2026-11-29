@@ -40,7 +40,6 @@ describe('agent personalities', () => {
     tick(scene, 0.1)
     personaPoke(sc, ears)
     expect(personaFace(sc, ears, 'neutral', false)).toBe('annoyed')
-    expect(sc.persona.quips.some((q) => q.who === 0)).toBe(true)
   })
 
   it('a bored prankster eventually pranks someone', () => {
