@@ -123,7 +123,7 @@ const EMOTIONS = {
   // the thinker
   pensive: { l: { lid: 0.3, tilt: -0.22 }, r: { lid: 0.3, tilt: -0.22 }, brows: [-0.25, 7.5], mouth: 'side' },
   puzzled: { l: { lid: 0 }, r: { lid: 0.42 }, browL: [-0.2, 10.5], browR: [0.3, 5.8], mouth: 'squiggle' },
-  fascinated: { eyes: 'soft', browL: [0, 10.5], browR: [0, 10.5], mouth: 'o-small' },
+  fascinated: { l: { rx: 4.1, ry: 5.3 }, r: { rx: 4.1, ry: 5.3 }, browL: [0, 10], browR: [0, 10], mouth: 'o-small' },
   eureka: { eyes: 'spark', mouth: 'open-small' },
   dreamy: { l: { lid: 0.5, tilt: -0.2 }, r: { lid: 0.5, tilt: -0.2 }, mouth: 'small' },
   absorbed: { l: { lid: 0.3 }, r: { lid: 0.3 }, mouth: 'dot' },
