@@ -14,6 +14,7 @@ import {
   towerFull,
 } from './layout'
 import { coffeeHand, hitAgent, hitBlock, liftPose } from './poses'
+import { createPersona, personaPoke, updatePersona } from './personality'
 import type { ActivityKind, Agent, Claw, ClawPhase, Drag, EmotionQueue, SceneState } from './types'
 
 const GRAVITY = 1500
@@ -55,6 +56,7 @@ export function createScene(reduceMotion: boolean) {
     claw: null,
     mouse: { x: 0, y: 0, inside: false },
     drag: null,
+    persona: createPersona(),
   }
 
   const feel = (a: Agent, queue: EmotionQueue) => {
@@ -74,7 +76,7 @@ export function createScene(reduceMotion: boolean) {
       const p = pilePos(i)
       sc.blocks.push({ id: i, x: p.x, y: p.y, rot: 0, vx: 0, vy: 0, vr: 0, st: 'pile', col: i % 2, row: i >> 1, owner: -1, slot: -1, pickBy: -1, hvx: 0, hvy: 0, bonk: 0 })
     }
-    patch(sc, { state: 'build', wobble: 0, doneT: 0, t: 0, drag: null, deskBy: -1, tableBy: -1, liftBy: -1, typed: 0, mugAbs: null, barUp: false, claw: null })
+    patch(sc, { state: 'build', wobble: 0, doneT: 0, t: 0, drag: null, deskBy: -1, tableBy: -1, liftBy: -1, typed: 0, mugAbs: null, barUp: false, claw: null, persona: createPersona() })
     sc.agents = [0, 1, 2].map((i) => ({
       i, x: AGENT_START_X[i], y: 0, vy: 0, dir: i === 2 ? -1 : 1, st: 'idle', t: 0, rt: 0, emoQ: [], ph: 0,
       blink: randomBetween(2, 5), hop: 0, k: -1, b: -1, carry: false, act: null, spot: 0,
@@ -525,6 +527,7 @@ export function createScene(reduceMotion: boolean) {
       else if (sc.doneT > 4.5) startClaw(clawTop)
     }
     if (sc.claw) updateClaw(sc.claw, dt, clawTop)
+    updatePersona(sc, dt, { hop })
   }
 
   // ---- visitor interaction ----
@@ -546,7 +549,8 @@ export function createScene(reduceMotion: boolean) {
       feel(a, [['angry', 0.8]])
       return
     }
-    feel(a, [[Math.random() < 0.6 ? 'laugh' : 'wink', 0.9]])
+    // otherwise each answers a poke in character
+    personaPoke(sc, a)
     hop(a)
   }
 

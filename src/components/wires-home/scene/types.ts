@@ -1,4 +1,5 @@
 import type { Point } from '../math'
+import type { PersonaState } from './personality'
 
 export type Emotion =
   | 'neutral'
@@ -15,6 +16,25 @@ export type Emotion =
   | 'laugh'
   | 'wink'
   | 'asleep'
+  // personality faces: the reserved one
+  | 'deadpan'
+  | 'skeptic'
+  | 'unimpressed'
+  | 'annoyed'
+  | 'amused'
+  | 'fond'
+  | 'flustered'
+  // the prankster
+  | 'sheepish'
+  | 'mischief'
+  | 'bored'
+  // the thinker
+  | 'pensive'
+  | 'puzzled'
+  | 'fascinated'
+  | 'eureka'
+  | 'dreamy'
+  | 'content'
 
 /** Queued emotions override the state-derived face; each entry is [emotion, seconds]. */
 export type EmotionQueue = [Emotion, number][]
@@ -135,6 +155,8 @@ export type SceneState = {
   claw: Claw | null
   mouse: Point & { inside: boolean }
   drag: Drag | null
+  /** Each agent's personality: moods, pranks, trains of thought. */
+  persona: PersonaState
 }
 
 /** Maps scene coordinates (origin on the floor above the name) to canvas pixels. */

@@ -33,6 +33,52 @@ export function drawFace(ctx: CanvasRenderingContext2D, emo: Emotion, lx: number
     else ctx.stroke()
   }
   const brow = (x0: number, y0: number, x1: number, y1: number) => line(ctx, x0, y0, x1, y1)
+  /** An eye with its top cut off by a lid; tilt > 0 drops the inner corner (cross), < 0 the outer (soft). */
+  const lidEye = (x: number, lid: number, tilt = 0, rx = 3.6, ry = 4.8) => {
+    const side = x < 0 ? -1 : 1
+    const ex = x + lx
+    const ey = EYE_Y + ly
+    const h = ry * squash
+    ctx.save()
+    if (!blinking) {
+      const y0 = ey - h + 2 * h * lid
+      const k = Math.tan(tilt) * -side
+      const w = rx + 3
+      ctx.beginPath()
+      ctx.moveTo(ex - w, y0 - k * w)
+      ctx.lineTo(ex + w, y0 + k * w)
+      ctx.lineTo(ex + w, ey + h + 3)
+      ctx.lineTo(ex - w, ey + h + 3)
+      ctx.closePath()
+      ctx.clip()
+    }
+    ctx.beginPath()
+    ctx.ellipse(ex, ey, rx, Math.max(0.6, h), 0, 0, TAU)
+    ctx.fill()
+    ctx.restore()
+  }
+  /** Closed, content eye: a gentle upturned arc. */
+  const softEye = (x: number) => {
+    ctx.beginPath()
+    ctx.arc(x + lx * 0.5, EYE_Y + 1, 3.9, Math.PI * 1.18, Math.PI * 1.82)
+    ctx.stroke()
+  }
+  const blush = () => {
+    ctx.save()
+    ctx.fillStyle = 'rgba(255,150,170,0.75)'
+    for (const x of [-15, 15]) {
+      ctx.beginPath()
+      ctx.ellipse(x, -32, 3.4, 1.4, 0, 0, TAU)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+  const wave = (y: number) => {
+    ctx.beginPath()
+    ctx.moveTo(-5, y)
+    for (let k = 1; k <= 4; k++) ctx.lineTo(-5 + k * 2.5, y + (k % 2 ? -1.4 : 0.4))
+    ctx.stroke()
+  }
 
   switch (emo) {
     case 'happy':
@@ -183,6 +229,125 @@ export function drawFace(ctx: CanvasRenderingContext2D, emo: Emotion, lx: number
       ctx.beginPath()
       ctx.ellipse(0, -27, 2, 2.4 + Math.sin(t * 1.6) * 0.5, 0, 0, TAU)
       ctx.stroke()
+      break
+    // ---- personality faces ----
+    case 'deadpan':
+      lidEye(-10, 0.45)
+      lidEye(10, 0.45)
+      brow(-1, -27, 4.5, -27)
+      break
+    case 'skeptic':
+      lidEye(-10, 0.5, 0.12)
+      lidEye(10, 0.08)
+      brow(-14, -47.5, -6, -47)
+      brow(6, -50.5, 14, -52.5)
+      brow(-4, -26.5, 4.5, -28.5)
+      break
+    case 'unimpressed':
+      lidEye(-10, 0.6)
+      lidEye(10, 0.6)
+      brow(-5, -27, 5, -27)
+      break
+    case 'annoyed':
+      lidEye(-10, 0.36, 0.38)
+      lidEye(10, 0.36, 0.38)
+      brow(-15, -50, -6, -47)
+      brow(6, -47, 15, -50)
+      arc(-21.5, 5, 1.27, 1.73)
+      break
+    case 'amused':
+      lidEye(-10, 0.42, -0.08)
+      lidEye(10, 0.36, -0.08)
+      ctx.beginPath()
+      ctx.moveTo(-5, -27)
+      ctx.lineTo(1, -27)
+      ctx.quadraticCurveTo(4.5, -27, 6, -30.5)
+      ctx.stroke()
+      break
+    case 'fond':
+      softEye(-10)
+      softEye(10)
+      arc(-31, 3.6, 0.2, 0.8)
+      break
+    case 'flustered':
+      eye(-10, 2.9, 3.6, 0)
+      eye(10, 2.9, 3.6, 0)
+      blush()
+      wave(-27)
+      break
+    case 'sheepish':
+      eye(-10, 3, 3.8, 1)
+      eye(10, 3, 3.8, 1)
+      brow(-14, -47.5, -6, -50.5)
+      brow(6, -50.5, 14, -47.5)
+      blush()
+      wave(-27)
+      break
+    case 'mischief':
+      lidEye(-10, 0.48, 0.3)
+      lidEye(10, 0.48, 0.3)
+      arc(-35, 8, 0.18, 0.82)
+      break
+    case 'bored': {
+      lidEye(-10, 0.62, -0.2)
+      lidEye(10, 0.62, -0.2)
+      const q = (Math.sin(t * 0.9) + 1) / 2
+      ctx.beginPath()
+      ctx.ellipse(0, -26, 2 + q * 1.4, 1.2 + q * 2.6, 0, 0, TAU)
+      ctx.stroke()
+      break
+    }
+    case 'pensive':
+      lidEye(-10, 0.3, -0.22)
+      lidEye(10, 0.3, -0.22)
+      brow(-14, -48, -6, -50)
+      brow(6, -50, 14, -48)
+      brow(1.5, -27, 5.5, -27.8)
+      break
+    case 'puzzled':
+      eye(-10, 3.4, 4.8, 0)
+      lidEye(10, 0.42)
+      brow(-14, -51, -6, -52.5)
+      brow(6, -47.5, 14, -46)
+      ctx.beginPath()
+      ctx.moveTo(-4, -27)
+      ctx.bezierCurveTo(-1, -29.5, 1, -24.5, 4.5, -27.5)
+      ctx.stroke()
+      break
+    case 'fascinated':
+      eye(-10, 4.2, 5.8, 0)
+      eye(10, 4.2, 5.8, 0)
+      brow(-14, -51.5, -6, -51.5)
+      brow(6, -51.5, 14, -51.5)
+      ctx.beginPath()
+      ctx.ellipse(0.5, -26, 1.8, 2.2, 0, 0, TAU)
+      ctx.stroke()
+      break
+    case 'eureka':
+      for (const x of [-10, 10]) {
+        const ex = x + lx
+        const ey = EYE_Y + ly
+        const r = 5 + Math.sin(t * 9) * 0.4
+        ctx.beginPath()
+        for (let k = 0; k < 8; k++) {
+          const an = (k * Math.PI) / 4
+          const rr = k % 2 ? r * 0.32 : r
+          ctx.lineTo(ex + Math.cos(an) * rr, ey + Math.sin(an) * rr)
+        }
+        ctx.closePath()
+        ctx.fill()
+      }
+      arc(-31, 4.5, 0, 1, true)
+      break
+    case 'dreamy':
+      lidEye(-10, 0.5, -0.2)
+      lidEye(10, 0.5, -0.2)
+      arc(-31, 3.6, 0.2, 0.8)
+      break
+    case 'content':
+      softEye(-10)
+      softEye(10)
+      arc(-33, 6, 0.15, 0.85)
       break
     default:
       eye(-10, 3.4, 4.8, 0)

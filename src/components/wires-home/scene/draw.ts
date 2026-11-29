@@ -2,6 +2,7 @@ import { roundRect } from '../canvas'
 import { TAU, clamp, lerp, smooth, type Point } from '../math'
 import { drawFace } from './faces'
 import { BARBELL_X, KEYS, MUG, slotPos } from './layout'
+import { drawPersona, personaFace, personaGaze, personaTilt } from './personality'
 import { coffeeHand, hitAgent, juggleBalls, liftPose, lookTarget, napSit, stateEmotion } from './poses'
 import type { Agent, SceneState, SceneView } from './types'
 
@@ -241,9 +242,10 @@ function drawAgent(ctx: Ctx, a: Agent, sc: SceneState) {
   const t = sc.t
   const pose = poseOf(a, sc)
 
-  let emo = a.emoQ.length ? a.emoQ[0][0] : stateEmotion(a, t)
-  // hovering over an idle-faced agent gets heart eyes
-  if (emo === 'neutral' && !sc.drag && sc.mouse.inside && hitAgent(sc, sc.mouse) === a) emo = 'love'
+  const base = a.emoQ.length ? a.emoQ[0][0] : stateEmotion(a, t)
+  // hovering over an idle agent: heart eyes, or each personality's own version of them
+  const hovered = !sc.drag && sc.mouse.inside && hitAgent(sc, sc.mouse) === a
+  const emo = personaFace(sc, a, base, hovered)
   if (emo === 'angry') pose.bodyDy += Math.sin(t * 40) * 0.7
   if (emo === 'laugh') pose.bodyDy += Math.sin(t * 28) * 1.2
   const dy = pose.bodyDy
@@ -264,6 +266,14 @@ function drawAgent(ctx: Ctx, a: Agent, sc: SceneState) {
   for (let i = 0; i < 2; i++) {
     roundRect(ctx, pose.legs[i] - 6, -11 - pose.lifts[i], 12, 11, 3)
     ctx.fill()
+  }
+  // the body and head tilt together, for a curious or skeptical look
+  ctx.save()
+  const tilt = personaTilt(sc, a)
+  if (tilt) {
+    ctx.translate(0, -12)
+    ctx.rotate(tilt)
+    ctx.translate(0, 12)
   }
   roundRect(ctx, -28, -58 + dy, 56, 48, 12)
   ctx.fillStyle = col
@@ -298,12 +308,13 @@ function drawAgent(ctx: Ctx, a: Agent, sc: SceneState) {
   roundRect(ctx, -22, -53 + dy, 44, 32, 8)
   ctx.fillStyle = VISOR
   ctx.fill()
-  const look = lookTarget(sc, a)
+  const look = personaGaze(sc, a) ?? lookTarget(sc, a)
   const lx = clamp((look.x - a.x) / 50, -1, 1) * 2.4 + a.dir * 0.8
   const ly = clamp((look.y - (a.y - 38)) / 50, -1, 1) * 1.8
   ctx.save()
   ctx.translate(0, dy)
   drawFace(ctx, emo, lx, ly, a.blink < 0, t)
+  ctx.restore()
   ctx.restore()
 
   if (pose.block) drawBlock(ctx, pose.block.x, pose.block.y, 0, false)
@@ -402,6 +413,7 @@ export function drawScene(ctx: Ctx, sc: SceneState, view: SceneView) {
     drawBlock(ctx, x, y, b.rot, false)
   }
   sc.agents.forEach((a) => drawAgent(ctx, a, sc))
+  drawPersona(ctx, sc)
   for (const b of sc.blocks) if (b.st === 'held') drawBlock(ctx, b.x, b.y, b.rot, true)
   drawClaw(ctx, sc, -view.gy / view.s)
   ctx.restore()
