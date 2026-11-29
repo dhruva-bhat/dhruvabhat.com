@@ -11,11 +11,7 @@ const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches
 function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r) }
 
 /* ---------- the robots ---------- */
-const PAL = [
-  { hi: '#d3dadb', lo: '#7d888b', dk: '#4b5558' },
-  { hi: '#bec7ca', lo: '#6a7578', dk: '#41494c' },
-  { hi: '#e0e5e6', lo: '#8e989a', dk: '#576163' },
-]
+
 function bot(i, x, dir = 1) {
   return { i, x, y: 0, dir, dy: 0, hl: { x: -30, y: -18 }, hr: { x: 30, y: -18 }, legs: [-13, 13], lifts: [0, 0], emo: 'idle', lx: 0, ly: 0, blink: rnd(1, 4), hop: 0, emoT: 0, base: 'idle' }
 }
@@ -42,59 +38,60 @@ function drawShadow(ctx, b, fy) {
   ctx.beginPath(); ctx.ellipse(b.x, fy + 1, 30 * (1 - Math.min(0.4, lift / 80)), 4.5, 0, 0, TAU); ctx.fill()
 }
 
+// Shop paint: flat enamel greys, each robot a shade apart, a recessed matte screen in a bezel, corner screws,
+// a seam and a vent. The scene's light shows only as a thin coloured edge on one side.
+const PAL = [
+  { hi: '#aeaca8', lo: '#aeaca8', dk: '#5f5d5a', band: '#9e9c98' },
+  { hi: '#a3a5a6', lo: '#a3a5a6', dk: '#575a5c', band: '#949697' },
+  { hi: '#a6a9ad', lo: '#a6a9ad', dk: '#585c61', band: '#969a9e' },
+]
+function screw(ctx, x, y, dark) {
+  ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(x, y, 1.7, 0, TAU); ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(x - 1.2, y - 0.5); ctx.lineTo(x + 1.2, y + 0.5); ctx.stroke()
+}
 function drawBot(ctx, b, env) {
-  const P = PAL[b.i], dy = b.dy, t = env.t
+  const P = PAL[b.i], dy = b.dy, t = env.t, body = P.hi, dark = P.dk
   ctx.save()
   ctx.translate(b.x, b.y)
-  // arms sit behind the body
-  ctx.strokeStyle = P.dk; ctx.lineWidth = 5.5; ctx.lineCap = 'round'
+  // arms behind the body
+  ctx.strokeStyle = dark; ctx.lineWidth = 5.5; ctx.lineCap = 'round'
   for (const [sx, h] of [[-23, b.hl], [23, b.hr]]) { ctx.beginPath(); ctx.moveTo(sx, -36 + dy); ctx.lineTo(h.x, h.y); ctx.stroke() }
-  // legs
-  const lg = ctx.createLinearGradient(0, -12, 0, 0); lg.addColorStop(0, P.lo); lg.addColorStop(1, P.dk)
-  ctx.fillStyle = lg
-  for (let k = 0; k < 2; k++) { rr(ctx, b.legs[k] - 6, -11 - b.lifts[k], 12, 11, 4); ctx.fill() }
+  ctx.fillStyle = dark
+  for (let k = 0; k < 2; k++) { rr(ctx, b.legs[k] - 6, -11 - b.lifts[k], 12, 11, 3); ctx.fill() }
   ctx.save(); if (b.tilt) { ctx.translate(0, -12); ctx.rotate(b.tilt); ctx.translate(0, 12) }
   // head detail
-  ctx.fillStyle = P.lo
-  if (b.i === 0) { rr(ctx, -21, -65 + dy, 9, 9, 3); ctx.fill(); rr(ctx, 12, -65 + dy, 9, 9, 3); ctx.fill() }
+  ctx.fillStyle = body; ctx.strokeStyle = dark; ctx.lineWidth = 1.4
+  if (b.i === 0) { for (const x of [-21, 12]) { rr(ctx, x, -66 + dy, 9, 10, 2.5); ctx.fill(); ctx.stroke() } }
   else if (b.i === 1) {
-    ctx.strokeStyle = P.dk; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -57 + dy); ctx.lineTo(0, -68 + dy); ctx.stroke()
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -58 + dy); ctx.lineTo(0, -69 + dy); ctx.stroke()
     ctx.save(); const on = env.antenna || 0
-    ctx.shadowColor = env.glow; ctx.shadowBlur = 6 + on * 16
-    ctx.fillStyle = on > 0.05 ? `rgba(255,${220 - on * 30},${170 - on * 60},1)` : '#e6ebeb'
+    if (on > 0.05) { ctx.shadowColor = env.glow; ctx.shadowBlur = 4 + on * 14 }
+    ctx.fillStyle = on > 0.05 ? `rgba(255,${220 - on * 30},${170 - on * 60},1)` : '#e2e4e4'
     ctx.beginPath(); ctx.arc(0, -71 + dy, 3.3 + on * 1.2, 0, TAU); ctx.fill(); ctx.restore()
-  } else { rr(ctx, -8, -64 + dy, 16, 8, 3); ctx.fill() }
-  // body: top lit, soft
-  const g = ctx.createLinearGradient(0, -58 + dy, 0, -10 + dy); g.addColorStop(0, P.hi); g.addColorStop(1, P.lo)
-  rr(ctx, -28, -58 + dy, 56, 48, 15); ctx.fillStyle = g; ctx.fill()
-  if (env.rim) {
-    const side = env.rimSide || 1
-    const rg = ctx.createLinearGradient(-28 * side, 0, 28 * side, 0)
-    rg.addColorStop(0, 'rgba(0,0,0,0)'); rg.addColorStop(0.7, 'rgba(0,0,0,0)'); rg.addColorStop(1, env.rim)
-    ctx.fillStyle = rg; rr(ctx, -28, -58 + dy, 56, 48, 15); ctx.fill()
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1
-  ctx.beginPath(); ctx.moveTo(-14, -57.4 + dy); ctx.lineTo(14, -57.4 + dy); ctx.stroke()
-  // glass visor
-  rr(ctx, -22, -53 + dy, 44, 32, 10); ctx.fillStyle = '#06080a'; ctx.fill()
-  ctx.save(); ctx.clip()
-  ctx.fillStyle = 'rgba(255,255,255,0.055)'
-  ctx.beginPath(); ctx.moveTo(-22, -53 + dy); ctx.lineTo(4, -53 + dy); ctx.lineTo(-14, -21 + dy); ctx.lineTo(-22, -21 + dy); ctx.fill()
+  } else { rr(ctx, -8, -65 + dy, 16, 8, 2.5); ctx.fill(); ctx.stroke() }
+  // body: flat paint, a darker lower band, outline
+  rr(ctx, -28, -58 + dy, 56, 48, 12); ctx.fillStyle = body; ctx.fill()
+  ctx.save(); rr(ctx, -28, -58 + dy, 56, 48, 12); ctx.clip()
+  ctx.fillStyle = P.band; ctx.fillRect(-28, -19 + dy, 56, 10)
+  // the scene's light as a thin edge on one side
+  if (env.rim) { const side = env.rimSide || 1; ctx.fillStyle = env.rim; ctx.fillRect(side > 0 ? 25.5 : -28, -58 + dy, 2.5, 48) }
   ctx.restore()
+  rr(ctx, -28, -58 + dy, 56, 48, 12); ctx.strokeStyle = dark; ctx.lineWidth = 1.4; ctx.stroke()
+  for (const [x, y] of [[-23.5, -53.5], [23.5, -53.5], [-23.5, -14.5], [23.5, -14.5]]) screw(ctx, x, y + dy, dark)
+  ctx.strokeStyle = dark; ctx.lineWidth = 1.2
+  for (const y of [-15.5, -12.8]) { ctx.beginPath(); ctx.moveTo(-7, y + dy); ctx.lineTo(7, y + dy); ctx.stroke() }
+  // recessed matte screen
+  rr(ctx, -21.5, -53 + dy, 43, 31, 7); ctx.fillStyle = '#15181a'; ctx.fill(); ctx.strokeStyle = dark; ctx.lineWidth = 1.6; ctx.stroke()
   face(ctx, b, dy, env.glow, t)
   ctx.restore()
   if (b.book) drawBook(ctx, b, dy, t)
-  // mitts in front
-  for (const h of [b.hl, b.hr]) {
-    const mg = ctx.createRadialGradient(h.x - 2, h.y - 2, 1, h.x, h.y, 7); mg.addColorStop(0, P.hi); mg.addColorStop(1, P.lo)
-    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(h.x, h.y, 6, 0, TAU); ctx.fill()
-  }
+  // flat mitts
+  for (const h of [b.hl, b.hr]) { ctx.fillStyle = body; ctx.beginPath(); ctx.arc(h.x, h.y, 6, 0, TAU); ctx.fill(); ctx.strokeStyle = dark; ctx.lineWidth = 1.4; ctx.stroke() }
   if (b.zzz) zzz(ctx, dy, t)
   ctx.restore()
 }
-// Faces. Eyes glow on the dark visor; lids are made by clipping an eye from the top (optionally slanted),
+// Faces. Eyes glow on the matte screen; lids are made by clipping an eye from the top (optionally slanted),
 // brows are short glowing dashes above the eyes, and a blush is two soft pink marks.
-const VISOR = '#06080a'
 const EMOTIONS = {
   // shared
   idle: { l: { lid: 0 }, r: { lid: 0 } },
@@ -133,8 +130,8 @@ function face(ctx, b, dy, glow, t) {
   const E = -39 + dy, lx = b.lx * 2.4, ly = b.ly * 1.9
   const f = EMOTIONS[b.face || b.emo] || EMOTIONS.idle
   ctx.save()
-  ctx.shadowColor = glow; ctx.shadowBlur = 9
-  ctx.fillStyle = ctx.strokeStyle = '#f3f7f7'; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+  ctx.shadowColor = glow; ctx.shadowBlur = 5
+  ctx.fillStyle = ctx.strokeStyle = '#eef2ef'; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
   const shut = b.blink < 0
   const eye = (x, o = {}) => {
     const side = x < 0 ? -1 : 1, ex = x + lx, ey = E + ly, rx = o.rx || 3.4, ry = (o.ry || 4.6) * (shut ? 0.12 : 1)
@@ -147,7 +144,6 @@ function face(ctx, b, dy, glow, t) {
     }
     ctx.beginPath(); ctx.ellipse(ex, ey, rx, Math.max(0.7, ry), 0, 0, TAU); ctx.fill()
     ctx.restore()
-    if (o.shine && !shut) { ctx.save(); ctx.shadowBlur = 0; ctx.fillStyle = VISOR; ctx.beginPath(); ctx.arc(ex + 1.3, ey - 1.8, 1.15, 0, TAU); ctx.fill(); ctx.restore() }
   }
   const brow = (x, ang, h) => {
     const side = x < 0 ? -1 : 1, cx = x + lx * 0.6, cy = E - h + ly * 0.5, a = ang * -side
