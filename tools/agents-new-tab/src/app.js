@@ -137,11 +137,11 @@ async function loadTodoist() {
   try {
     let all = [], cursor = null
     do {
-      const page = await todoist(`/tasks/filter?query=${encodeURIComponent('today | overdue')}&limit=200${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`)
+      const page = await todoist(`/tasks/filter?query=${encodeURIComponent('!no date')}&limit=200${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`)
       all = all.concat(page.results || []); cursor = page.next_cursor
     } while (cursor && all.length < 400)
     TD.tasks = all.filter((t) => !t.checked).map((t) => ({ id: String(t.id), t: stripMd(t.content || ''), due: (t.due && t.due.date || '').slice(0, 10), pri: t.priority || 1 }))
-      .sort((a, b) => { const late = (t) => (t.due && t.due < todayKey() ? 1 : 0); return late(b) - late(a) || b.pri - a.pri }) // overdue first, then by priority
+      .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : b.pri - a.pri)) // like Todoist's Upcoming: soonest first, overdue at the top
     TD.note = ''; TD.loadedAt = Date.now()
   } catch (e) {
     TD.note = e.code === 'auth' ? "todoist didn't accept the token" : "couldn't reach todoist"
@@ -178,11 +178,17 @@ function renderTodo() {
   if (ordered.length > 8) ul.append(el('li', 'more', `+${ordered.length - 8} more`))
   if (!todos.length) ul.append(el('li', 'more', 'nothing yet'))
 }
+// "late", "tomorrow", a weekday this week, or the date
+function dueWord(due, today) {
+  if (due < today) return 'late'
+  const d = new Date(due + 'T12:00:00'), k = Math.round((d - new Date(today + 'T12:00:00')) / 864e5)
+  return k === 1 ? 'tomorrow' : k < 7 ? DAY_NAMES[d.getDay()] : `${d.getMonth() + 1}/${d.getDate()}`
+}
 function renderTodoist() {
   const live = TD.tasks.filter((t) => !TD.done.has(t.id))
   const today = todayKey()
-  todoEl.querySelector('header span').textContent = 'todoist'
-  todoEl.querySelector('header em').textContent = `${live.length} left`
+  todoEl.querySelector('header span').textContent = 'upcoming'
+  todoEl.querySelector('header em').textContent = `${live.filter((t) => t.due <= today).length} today`
   todoEl.querySelector('input').placeholder = 'add to todoist, due today'
   const ul = todoEl.querySelector('ul'); ul.replaceChildren()
   const ordered = [...live, ...TD.done.values()]
@@ -192,11 +198,11 @@ function renderTodoist() {
     const ck = el('button', 'ck'); ck.dataset.id = t.id; ck.setAttribute('aria-label', `${done ? 'Undo' : 'Done'}: ${t.t}`)
     const span = el('span', '', t.t); span.title = t.t
     li.append(ck, span)
-    if (t.due && t.due < today && !done) li.append(el('small', 'late', 'late'))
+    if (t.due && t.due !== today && !done) li.append(el('small', t.due < today ? 'late' : '', dueWord(t.due, today)))
     ul.append(li)
   }
   if (ordered.length > 8) ul.append(el('li', 'more', `+${ordered.length - 8} more`))
-  if (!ordered.length) ul.append(el('li', 'more', 'nothing due today'))
+  if (!ordered.length) ul.append(el('li', 'more', 'nothing upcoming'))
   const note = todoEl.querySelector('.w-note'); note.textContent = TD.note; note.hidden = !TD.note
 }
 async function toggleTodoist(id) {
