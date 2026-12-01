@@ -132,8 +132,14 @@ async function todoist(path, { method = 'GET', body } = {}) {
   return r.text ? JSON.parse(r.text) : null
 }
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-async function loadTodoist() {
+const TODOIST_CACHE = 'agents-todoist-cache'
+async function loadTodoist(force = false) {
   if (!conn.todoist) { TD.tasks = null; TD.note = ''; renderTodo(); return }
+  // another tab loaded it in the last minute: use that
+  const cached = store.get(TODOIST_CACHE, null)
+  if (!force && cached && cached.token === conn.todoist.slice(-6) && Date.now() - cached.at < 60 * 1000) {
+    TD.tasks = cached.tasks; TD.note = ''; TD.loadedAt = cached.at; renderTodo(); return
+  }
   try {
     let all = [], cursor = null
     do {
@@ -143,6 +149,7 @@ async function loadTodoist() {
     TD.tasks = all.filter((t) => !t.checked).map((t) => ({ id: String(t.id), t: stripMd(t.content || ''), due: (t.due && t.due.date || '').slice(0, 10), pri: t.priority || 1 }))
       .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : b.pri - a.pri)) // like Todoist's Upcoming: soonest first, overdue at the top
     TD.note = ''; TD.loadedAt = Date.now()
+    store.set(TODOIST_CACHE, { at: TD.loadedAt, tasks: TD.tasks, token: conn.todoist.slice(-6) })
   } catch (e) {
     TD.note = e.code === 'auth' ? "todoist didn't accept the token" : "couldn't reach todoist"
     if (e.code === 'auth') TD.tasks = []
@@ -209,11 +216,11 @@ async function toggleTodoist(id) {
   const done = TD.done.get(id), task = TD.tasks.find((t) => t.id === id)
   if (!done && task) {
     TD.done.set(id, { ...task, busy: true }); renderTodo(); celebrate()
-    try { await todoist(`/tasks/${encodeURIComponent(id)}/close`, { method: 'POST' }); TD.done.get(id).busy = false; TD.note = '' }
+    try { await todoist(`/tasks/${encodeURIComponent(id)}/close`, { method: 'POST' }); TD.done.get(id).busy = false; TD.note = ''; store.set(TODOIST_CACHE, null) }
     catch (e) { TD.done.delete(id); TD.note = e.code === 'auth' ? "todoist didn't accept the token" : "couldn't complete that in todoist" }
   } else if (done && !done.busy) {
     done.busy = true; renderTodo()
-    try { await todoist(`/tasks/${encodeURIComponent(id)}/reopen`, { method: 'POST' }); TD.done.delete(id); TD.note = '' }
+    try { await todoist(`/tasks/${encodeURIComponent(id)}/reopen`, { method: 'POST' }); TD.done.delete(id); TD.note = ''; store.set(TODOIST_CACHE, null); loadTodoist(true) }
     catch { done.busy = false; TD.note = "couldn't reopen that in todoist" }
   }
   renderTodo()
@@ -221,7 +228,7 @@ async function toggleTodoist(id) {
 async function addTodoist(text) {
   try { await todoist('/tasks/quick', { method: 'POST', body: { text: hasDate(text) ? text : `${text} today` } }); TD.note = '' }
   catch (e) { TD.note = e.code === 'auth' ? "todoist didn't accept the token" : "couldn't add that to todoist" }
-  await loadTodoist()
+  await loadTodoist(true)
 }
 
 // ticking a task off sets off the scene's own small celebration
@@ -303,24 +310,62 @@ function parseEvent(text, now = new Date()) {
   return { at: day, allDay, title: words.join(' ') || 'event' }
 }
 // events from calendar links, refreshed every few minutes
+// Calendar feeds are cached for every open tab, fetched at most every 30 minutes by one tab at a time, and left
+// alone for an hour when Google says it's had too many requests (429). The last events keep showing meanwhile.
+const FEED_CACHE = 'agents-feed-cache', FEED_LOCK = 'agents-feed-lock'
+const FEED_FRESH = 30 * 60 * 1000, FEED_BACKOFF = 60 * 60 * 1000, FEED_WINDOW = 31 * 864e5
 const FEEDS = { events: [], note: '', loadedAt: 0 }
-async function loadCalendars() {
-  const urls = conn.calendars.map((u) => u.trim().replace(/^webcal:/i, 'https:')).filter((u) => /^https:\/\//i.test(u))
-  if (!urls.length) { FEEDS.events = []; FEEDS.note = ''; renderCal(); return }
-  const from = startOfDay(new Date()).getTime(), to = from + 15 * 864e5
-  const results = await Promise.allSettled(urls.map(async (u, i) => {
-    const r = await hostFetch(u)
-    if (r.status >= 400 || !/BEGIN:VCALENDAR/.test(r.text)) throw new Error('bad feed')
-    return eventsFromICS(r.text, from, to, String(i))
-  }))
-  const ok = results.filter((x) => x.status === 'fulfilled')
-  // the same event shared into two calendars shows once
-  const seen = new Set()
-  FEEDS.events = ok.flatMap((x) => x.value).filter((e) => { const k = e.title + '|' + e.at.getTime(); if (seen.has(k)) return false; seen.add(k); return true })
-  const failed = results.length - ok.length
-  FEEDS.note = failed ? `${failed === results.length ? "couldn't load your calendars" : `couldn't load ${failed} of ${results.length} calendars`}` : ''
-  FEEDS.loadedAt = Date.now()
+const feedUrls = () => conn.calendars.map((u) => u.trim().replace(/^webcal:/i, 'https:')).filter((u) => /^https:\/\//i.test(u))
+function showFeeds() {
+  const cache = store.get(FEED_CACHE, {}), urls = feedUrls(), now = Date.now()
+  const seen = new Set() // the same event shared into two calendars shows once
+  FEEDS.events = urls.flatMap((u) => (cache[u] && cache[u].events) || [])
+    .map((e) => ({ ...e, at: new Date(e.at), end: new Date(e.end) }))
+    .filter((e) => { const k = e.title + '|' + e.at.getTime(); if (seen.has(k)) return false; seen.add(k); return true })
+  const limited = urls.filter((u) => cache[u] && cache[u].retryAt > now)
+  const failed = urls.filter((u) => cache[u] && cache[u].error && !(cache[u].retryAt > now))
+  const missing = urls.filter((u) => !cache[u] || !cache[u].events)
+  if (limited.length) {
+    const at = new Date(Math.max(...limited.map((u) => cache[u].retryAt)))
+    FEEDS.note = `google is limiting calendar requests, trying again at ${fmtTime(at)}`
+  } else if (failed.length) FEEDS.note = failed.length === urls.length ? "couldn't load your calendars" : `couldn't load ${failed.length} of ${urls.length} calendars`
+  else FEEDS.note = missing.length && urls.length ? 'loading calendars…' : ''
+  FEEDS.loadedAt = Math.max(0, ...urls.map((u) => (cache[u] && cache[u].at) || 0))
   renderCal()
+}
+async function loadCalendars(force = false) {
+  const urls = feedUrls(), now = Date.now()
+  const cache = store.get(FEED_CACHE, {})
+  // forget feeds that were removed
+  for (const u of Object.keys(cache)) if (!urls.includes(u)) delete cache[u]
+  store.set(FEED_CACHE, cache)
+  const due = urls.filter((u) => {
+    const c = cache[u]
+    if (!c) return true
+    if (c.retryAt > now) return false
+    return force || !c.at || now - c.at > FEED_FRESH
+  })
+  // another tab is already fetching: wait for its results to arrive through storage
+  const lock = store.get(FEED_LOCK, 0)
+  if (!due.length || now - lock < 90 * 1000) { showFeeds(); return }
+  store.set(FEED_LOCK, now)
+  showFeeds()
+  const from = startOfDay(new Date()).getTime()
+  await Promise.all(due.map(async (u) => {
+    const prev = cache[u] || {}
+    try {
+      const r = await hostFetch(u)
+      if (r.status === 429) { cache[u] = { ...prev, retryAt: Date.now() + FEED_BACKOFF, error: 'limited' }; return }
+      if (r.status >= 400 || !/BEGIN:VCALENDAR/.test(r.text)) { cache[u] = { ...prev, at: Date.now(), error: 'bad feed ' + r.status }; return }
+      const evs = eventsFromICS(r.text, from, from + FEED_WINDOW)
+      cache[u] = { at: Date.now(), events: evs.map((e) => ({ title: e.title, at: e.at.toISOString(), end: e.end.toISOString(), allDay: e.allDay })) }
+    } catch {
+      cache[u] = { ...prev, at: Date.now(), error: 'network' }
+    }
+  }))
+  store.set(FEED_CACHE, cache)
+  store.set(FEED_LOCK, 0)
+  showFeeds()
 }
 function upcoming(now = new Date()) {
   const from = startOfDay(now)
@@ -402,7 +447,7 @@ connectForm.addEventListener('submit', async (e) => {
   const status = connectEl.querySelector('.c-status')
   status.textContent = 'connecting…'
   TD.done.clear()
-  await Promise.all([loadTodoist(), loadCalendars()])
+  await Promise.all([loadTodoist(true), loadCalendars(true)])
   const parts = []
   if (conn.todoist) parts.push(TD.note || `todoist connected · ${TD.tasks ? TD.tasks.length : 0} for today`)
   if (conn.calendars.length) parts.push(FEEDS.note || `${conn.calendars.length} calendar${conn.calendars.length > 1 ? 's' : ''} connected · ${FEEDS.events.length} events in the next two weeks`)
@@ -433,13 +478,19 @@ resize()
 show(pinned ? SCENES.find((s) => s.id === pinned) || byClock() : byClock())
 renderTodo(); renderCal()
 loadTodoist(); loadCalendars()
+// only the visible tab refreshes; Todoist every two minutes, calendars when their cache goes stale
 setInterval(() => { if (!document.hidden) loadTodoist() }, 2 * 60 * 1000)
-setInterval(() => { if (!document.hidden) loadCalendars() }, 10 * 60 * 1000)
-// coming back to the tab refreshes anything older than a minute
+setInterval(() => { if (!document.hidden) loadCalendars() }, 5 * 60 * 1000)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return
   if (Date.now() - TD.loadedAt > 60000) loadTodoist()
-  if (Date.now() - FEEDS.loadedAt > 60000) loadCalendars()
+  loadCalendars()
+})
+// another tab fetched something: show it here too
+addEventListener('storage', (e) => {
+  if (e.key === FEED_CACHE) showFeeds()
+  if (e.key === TODOIST_CACHE && e.newValue && conn.todoist) { const c = store.get(TODOIST_CACHE, null); if (c && c.tasks) { TD.tasks = c.tasks; TD.loadedAt = c.at; renderTodo() } }
+  if (e.key === 'agents-connections') { conn = store.get('agents-connections', conn); loadTodoist(); loadCalendars() }
 })
 requestAnimationFrame(frame)
 setInterval(() => { renderCal(); if (!pinned) show(byClock()) }, 30000)
